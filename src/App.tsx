@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
+  Bluetooth,
+  BluetoothOff,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   ExternalLink,
   Mic,
   MicOff,
+  OctagonX,
   Send,
 } from 'lucide-react';
 import { WelcomeScreen } from './components/WelcomeScreen';
@@ -334,47 +337,57 @@ export default function App() {
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
   return (
-    <div className="min-h-[100dvh] w-full bg-slate-100 flex items-center justify-center sm:py-3">
-      {/* Mobile-Screen Single-Viewport Controller Frame */}
-      <div className="relative w-full max-w-[430px] h-[100dvh] sm:h-[min(820px,96dvh)] bg-[#F6F8FA] sm:rounded-2xl sm:border sm:border-slate-300 flex flex-col overflow-hidden">
+    <div className="min-h-[100dvh] w-full ugv-studio-bg flex items-center justify-center sm:py-3">
+      {/* Anodized Handheld Mobile Single-Viewport Frame */}
+      <div className="relative w-full max-w-[430px] h-[100dvh] sm:h-[min(830px,96dvh)] ugv-chassis sm:rounded-[28px] sm:border sm:border-slate-700/70 sm:shadow-2xl flex flex-col overflow-hidden">
         {showWelcome && <WelcomeScreen onComplete={handleWelcomeComplete} />}
 
-        {/* Clean Mobile Top Bar (52px) */}
-        <header className="h-[52px] shrink-0 bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-4">
-          <span className="font-display font-bold text-sm tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-            UGV BY RGP
-          </span>
+        {/* Top Hardware Header Bar (54px) */}
+        <header className="h-[54px] shrink-0 bg-[#0D131F]/95 border-b border-slate-800/90 px-4 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+            <span
+              aria-hidden="true"
+              className="w-6 h-6 rounded-md bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-400 font-display font-bold text-xs"
+            >
+              U
+            </span>
+            <span className="font-display font-bold text-base tracking-wide text-slate-100">
+              UGV BY RGP
+            </span>
+          </div>
 
           <div className="shrink-0">
             {isConnected ? (
               <button
                 type="button"
                 onClick={handleDisconnect}
-                className="px-3 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-300 rounded-md whitespace-nowrap cursor-pointer"
+                className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-rose-200 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
               >
-                Disconnect
+                <BluetoothOff className="w-3.5 h-3.5" />
+                <span>Disconnect</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => void handleConnectBle()}
                 disabled={bleStatus === 'connecting'}
-                className="px-3 py-1.5 text-xs font-medium text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
+                className="min-h-[36px] px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
               >
-                {bleStatus === 'connecting' ? 'Pairing...' : 'Connect BT'}
+                <Bluetooth className="w-3.5 h-3.5" />
+                <span>{bleStatus === 'connecting' ? 'Pairing...' : 'Connect BT'}</span>
               </button>
             )}
           </div>
         </header>
 
         {isInIframe && !isConnected && (
-          <div className="shrink-0 bg-amber-50 border-b border-amber-200 px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] text-amber-900">
+          <div className="shrink-0 bg-amber-500/10 border-b border-amber-500/25 px-3.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-amber-200">
             <span className="truncate">Bluetooth needs a full browser tab</span>
             <a
               href={window.location.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-900 text-white font-medium rounded whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-amber-400 text-slate-950 font-semibold rounded-md whitespace-nowrap shrink-0"
             >
               <ExternalLink className="w-3 h-3" />
               <span>Open Tab</span>
@@ -384,19 +397,19 @@ export default function App() {
 
         {/* DRIVE SCREEN: Fits 100% on One Single Mobile Screen (Zero Scroll) */}
         <main className="flex-1 min-h-0 flex flex-col justify-between gap-2.5 p-3 overflow-hidden">
-          {/* 1. Live 16x2 Car LCD + Real-Time Sensor Telemetry */}
+          {/* 1. Live 16x2 Car Display & Telemetry Instrument Cluster */}
           <section
             aria-label="Live Car Display"
-            className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col gap-2.5 shrink-0"
+            className="ugv-module rounded-2xl p-3 flex flex-col gap-2.5 shrink-0"
           >
             <div className="flex items-center justify-between text-[11px]">
               <span
                 className={`font-medium ${
                   isConnected
                     ? display.hasLiveTelemetry
-                      ? 'text-emerald-700'
-                      : 'text-sky-700'
-                    : 'text-slate-500'
+                      ? 'text-emerald-400'
+                      : 'text-sky-400'
+                    : 'text-slate-400'
                 }`}
               >
                 {isConnected
@@ -405,7 +418,15 @@ export default function App() {
                     : `● Connected: ${deviceName ?? 'Car'}`
                   : '○ Bluetooth Disconnected'}
               </span>
-              <span className="font-mono text-slate-500">
+              <span
+                className={`font-mono font-semibold tracking-wider ${
+                  display.buzzerActive || isObstacleClose
+                    ? 'text-rose-400'
+                    : display.mode === 'stop'
+                    ? 'text-slate-400'
+                    : 'text-amber-400'
+                }`}
+              >
                 {display.buzzerActive
                   ? 'BUZZER ON'
                   : isObstacleClose
@@ -414,56 +435,72 @@ export default function App() {
               </span>
             </div>
 
-            {/* Authentic 16x2 Car LCD Mirror */}
-            <div
-              aria-label="Real-time 16x2 car LCD readout"
-              className="w-full bg-[#0B2A1A] border-2 border-slate-800 rounded-lg px-3.5 py-2.5 font-mono text-base sm:text-[17px] leading-snug tracking-[0.09em] text-[#6EE7B7] select-none"
-            >
-              <div className="whitespace-pre overflow-hidden">{lcdLine1}</div>
-              <div className="whitespace-pre overflow-hidden text-[#34D399]">{lcdLine2}</div>
+            {/* Recessed Hardware 16x2 Car LCD Bezel */}
+            <div className="p-1.5 rounded-xl bg-[#070B12] border border-slate-800">
+              <div
+                aria-label="Real-time 16x2 car LCD readout"
+                className="ugv-lcd-screen w-full rounded-lg px-3.5 py-2.5 font-mono text-base sm:text-[17px] leading-snug tracking-[0.09em] text-[#6EE7B7] select-none"
+              >
+                <div className="whitespace-pre overflow-hidden">{lcdLine1}</div>
+                <div className="whitespace-pre overflow-hidden text-[#34D399]">{lcdLine2}</div>
+              </div>
             </div>
 
-            {/* 3 Live Numeric Readouts from Car */}
-            <div className="grid grid-cols-3 divide-x divide-slate-200 pt-0.5 text-center">
+            {/* 3 Machined Live Telemetry Readouts */}
+            <div className="grid grid-cols-3 divide-x divide-slate-800 pt-0.5 text-center">
               <div className="px-1">
-                <div className="text-[10px] text-slate-500">Speed</div>
-                <div className="font-mono tabular-nums text-sm font-semibold text-slate-900">
-                  {display.kmh !== null ? `${display.kmh} km/h` : '--'}
+                <div className="text-[10px] tracking-wider text-slate-400">Speed</div>
+                <div className="font-mono tabular-nums text-sm font-semibold text-slate-100 mt-0.5">
+                  {display.kmh !== null ? (
+                    <>
+                      <span>{display.kmh}</span>
+                      <span className="text-[10px] font-normal text-slate-400 ml-1">km/h</span>
+                    </>
+                  ) : (
+                    '--'
+                  )}
                 </div>
               </div>
               <div className="px-1">
-                <div className="text-[10px] text-slate-500">Obstacle</div>
+                <div className="text-[10px] tracking-wider text-slate-400">Obstacle</div>
                 <div
-                  className={`font-mono tabular-nums text-sm font-semibold ${
-                    isObstacleClose ? 'text-rose-600' : 'text-slate-900'
+                  className={`font-mono tabular-nums text-sm font-semibold mt-0.5 ${
+                    isObstacleClose ? 'text-rose-400' : 'text-slate-100'
                   }`}
                 >
-                  {display.obstacleCm !== null ? `${display.obstacleCm} cm` : '--'}
+                  {display.obstacleCm !== null ? (
+                    <>
+                      <span>{display.obstacleCm}</span>
+                      <span className="text-[10px] font-normal text-slate-400 ml-1">cm</span>
+                    </>
+                  ) : (
+                    '--'
+                  )}
                 </div>
               </div>
               <div className="px-1">
-                <div className="text-[10px] text-slate-500">PWM</div>
-                <div className="font-mono tabular-nums text-sm font-semibold text-slate-900">
+                <div className="text-[10px] tracking-wider text-slate-400">PWM</div>
+                <div className="font-mono tabular-nums text-sm font-semibold text-slate-100 mt-0.5">
                   {display.pwm !== null ? display.pwm : '--'}
                 </div>
               </div>
             </div>
           </section>
 
-          {/* 2. Compact Voice + Typing Command Deck */}
+          {/* 2. Voice & Text Command Module */}
           <section
             aria-label="Voice and Text Commands"
-            className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col gap-2 shrink-0"
+            className="ugv-module rounded-2xl p-3 flex flex-col gap-2 shrink-0"
           >
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={voice.toggleListening}
                 disabled={!voice.supported}
-                className={`flex-1 min-h-[44px] px-3 rounded-lg font-medium text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 ${
+                className={`flex-1 min-h-[44px] px-3.5 rounded-xl font-semibold text-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 ${
                   voice.isListening
-                    ? 'bg-rose-600 text-white hover:bg-rose-700'
-                    : 'bg-sky-600 text-white hover:bg-sky-700'
+                    ? 'bg-rose-600 text-white hover:bg-rose-500'
+                    : 'bg-sky-500 text-slate-950 hover:bg-sky-400'
                 }`}
               >
                 {voice.isListening ? (
@@ -483,10 +520,10 @@ export default function App() {
                 type="button"
                 onClick={() => setContinuousVoice((v) => !v)}
                 aria-pressed={continuousVoice}
-                className={`h-[44px] px-3 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                className={`h-[44px] px-3.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
                   continuousVoice
-                    ? 'bg-slate-900 border-slate-900 text-white'
-                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                    ? 'bg-amber-400/20 border-amber-400/60 text-amber-300'
+                    : 'bg-[#0B0F17] border-slate-700/80 text-slate-300 hover:border-slate-500'
                 }`}
               >
                 Auto
@@ -500,23 +537,23 @@ export default function App() {
                 onChange={(e) => setCommandInput(e.target.value)}
                 placeholder="Type: start, back, left, right, stop"
                 autoComplete="off"
-                className="flex-1 min-w-0 h-[42px] px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white"
+                className="flex-1 min-w-0 h-[42px] px-3.5 text-sm bg-[#080C14] border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400/70 focus:ring-1 focus:ring-amber-400/40"
               />
               <button
                 type="submit"
-                className="h-[42px] px-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-[42px] px-3.5 bg-slate-100 hover:bg-white text-slate-950 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Send</span>
               </button>
             </form>
 
-            <div className="text-[11px] text-slate-600 flex items-center justify-between gap-2 px-0.5">
+            <div className="text-[11px] text-slate-400 flex items-center justify-between gap-2 px-0.5">
               <span className="truncate">
                 {voice.error ? (
-                  <span className="text-rose-600">{voice.error}</span>
+                  <span className="text-rose-400">{voice.error}</span>
                 ) : voice.interimText ? (
-                  <span className="text-sky-700 font-medium">
+                  <span className="text-sky-300 font-medium">
                     Hearing: &ldquo;{voice.interimText}&rdquo;
                   </span>
                 ) : (
@@ -530,7 +567,7 @@ export default function App() {
                     href={window.location.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-sky-700 font-semibold underline whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 text-amber-400 font-semibold underline whitespace-nowrap shrink-0"
                   >
                     <ExternalLink className="w-3 h-3" />
                     <span>New Tab</span>
@@ -539,25 +576,31 @@ export default function App() {
             </div>
           </section>
 
-          {/* 3. Thumb-Zone 5-Command Car Remote Pad */}
+          {/* 3. Sculpted Tactile 5-Way UGV Control Pad */}
           <section
             aria-label="Manual Car Remote"
-            className="flex-1 min-h-0 bg-white border border-slate-200 rounded-xl p-3 flex flex-col justify-center"
+            className="flex-1 min-h-0 ugv-module rounded-2xl p-3 flex flex-col items-center justify-center relative overflow-hidden"
           >
-            <div className="grid grid-cols-3 grid-rows-3 gap-2.5 w-full max-w-[300px] h-full max-h-[250px] mx-auto select-none">
+            {/* Subtle circular steering guide ring behind pad */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute w-[224px] h-[224px] rounded-full border border-slate-800/80"
+            />
+
+            <div className="relative z-10 grid grid-cols-3 grid-rows-3 gap-2.5 w-full max-w-[292px] h-full max-h-[246px] mx-auto select-none">
               <div />
               <button
                 type="button"
                 aria-label="START"
                 onClick={() => handleDirectCommand('start')}
-                className={`min-h-[58px] rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 cursor-pointer ${
+                className={`ugv-key min-h-[58px] rounded-t-[22px] rounded-b-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
                   display.mode === 'start'
-                    ? 'bg-sky-600 border-sky-700 text-white'
-                    : 'bg-slate-50 border-slate-300 text-slate-900 hover:bg-slate-100'
+                    ? 'bg-amber-400 border-amber-300 text-slate-950'
+                    : 'bg-[#192234] border-slate-700/80 text-slate-100 hover:bg-[#202B42]'
                 }`}
               >
-                <ArrowUp className="w-6 h-6" />
-                <span className="text-[11px] font-mono font-semibold">START</span>
+                <ChevronUp className="w-6 h-6 stroke-[2.5]" />
+                <span className="text-[10px] font-mono font-semibold tracking-wider">START</span>
               </button>
               <div />
 
@@ -565,41 +608,42 @@ export default function App() {
                 type="button"
                 aria-label="LEFT"
                 onClick={() => handleDirectCommand('left')}
-                className={`min-h-[58px] rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 cursor-pointer ${
+                className={`ugv-key min-h-[58px] rounded-l-[22px] rounded-r-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
                   display.mode === 'left'
-                    ? 'bg-sky-600 border-sky-700 text-white'
-                    : 'bg-slate-50 border-slate-300 text-slate-900 hover:bg-slate-100'
+                    ? 'bg-sky-400 border-sky-300 text-slate-950'
+                    : 'bg-[#192234] border-slate-700/80 text-slate-100 hover:bg-[#202B42]'
                 }`}
               >
-                <ArrowLeft className="w-6 h-6" />
-                <span className="text-[11px] font-mono font-semibold">LEFT</span>
+                <ChevronLeft className="w-6 h-6 stroke-[2.5]" />
+                <span className="text-[10px] font-mono font-semibold tracking-wider">LEFT</span>
               </button>
 
               <button
                 type="button"
                 aria-label="STOP"
                 onClick={() => handleDirectCommand('stop')}
-                className={`min-h-[58px] rounded-xl border font-display font-bold text-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
+                className={`ugv-key min-h-[58px] rounded-full border font-display font-bold text-xs tracking-wider flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
                   display.mode === 'stop'
-                    ? 'bg-rose-600 border-rose-700 text-white'
-                    : 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100'
+                    ? 'bg-rose-600 border-rose-400 text-white'
+                    : 'bg-rose-950/80 border-rose-500/50 text-rose-200 hover:bg-rose-900/80'
                 }`}
               >
-                STOP
+                <OctagonX className="w-4 h-4" />
+                <span>STOP</span>
               </button>
 
               <button
                 type="button"
                 aria-label="RIGHT"
                 onClick={() => handleDirectCommand('right')}
-                className={`min-h-[58px] rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 cursor-pointer ${
+                className={`ugv-key min-h-[58px] rounded-r-[22px] rounded-l-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
                   display.mode === 'right'
-                    ? 'bg-sky-600 border-sky-700 text-white'
-                    : 'bg-slate-50 border-slate-300 text-slate-900 hover:bg-slate-100'
+                    ? 'bg-sky-400 border-sky-300 text-slate-950'
+                    : 'bg-[#192234] border-slate-700/80 text-slate-100 hover:bg-[#202B42]'
                 }`}
               >
-                <ArrowRight className="w-6 h-6" />
-                <span className="text-[11px] font-mono font-semibold">RIGHT</span>
+                <ChevronRight className="w-6 h-6 stroke-[2.5]" />
+                <span className="text-[10px] font-mono font-semibold tracking-wider">RIGHT</span>
               </button>
 
               <div />
@@ -607,14 +651,14 @@ export default function App() {
                 type="button"
                 aria-label="BACK"
                 onClick={() => handleDirectCommand('back')}
-                className={`min-h-[58px] rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 cursor-pointer ${
+                className={`ugv-key min-h-[58px] rounded-b-[22px] rounded-t-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
                   display.mode === 'back'
-                    ? 'bg-amber-600 border-amber-700 text-white'
-                    : 'bg-slate-50 border-slate-300 text-slate-900 hover:bg-slate-100'
+                    ? 'bg-amber-400 border-amber-300 text-slate-950'
+                    : 'bg-[#192234] border-slate-700/80 text-slate-100 hover:bg-[#202B42]'
                 }`}
               >
-                <ArrowDown className="w-6 h-6" />
-                <span className="text-[11px] font-mono font-semibold">BACK</span>
+                <ChevronDown className="w-6 h-6 stroke-[2.5]" />
+                <span className="text-[10px] font-mono font-semibold tracking-wider">BACK</span>
               </button>
               <div />
             </div>

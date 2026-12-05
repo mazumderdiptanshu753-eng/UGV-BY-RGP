@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
 import { CAR_FIRMWARE_SPECS } from '../types/rover';
 
 interface WelcomeScreenProps {
@@ -15,7 +14,6 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
   const [isExiting, setIsExiting] = useState(false);
 
   const completedRef = useRef(false);
-  const skipTimerRef = useRef<number | null>(null);
 
   const finishOnce = useCallback(() => {
     if (completedRef.current) return;
@@ -45,17 +43,8 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
       window.clearTimeout(tSec1);
       window.clearTimeout(tExit);
       window.clearTimeout(tDone);
-      if (skipTimerRef.current !== null) {
-        window.clearTimeout(skipTimerRef.current);
-      }
     };
   }, [finishOnce]);
-
-  const handleSkip = () => {
-    if (isExiting || completedRef.current) return;
-    setIsExiting(true);
-    skipTimerRef.current = window.setTimeout(() => finishOnce(), 220);
-  };
 
   const lcdLines: [string, string] =
     phase === 0
@@ -68,34 +57,31 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
     <div
       role="region"
       aria-label="Welcome screen"
-      className={`absolute inset-0 z-40 bg-[#0F172A] text-white flex flex-col justify-between p-6 overflow-hidden transition-all duration-300 ease-out ${
+      className={`absolute inset-0 z-40 bg-[#080B12] text-slate-100 flex flex-col justify-between p-6 overflow-hidden transition-all duration-300 ease-out ${
         isExiting ? 'opacity-0 scale-[1.02] pointer-events-none' : 'opacity-100 scale-100'
       }`}
     >
-      {/* Subtle architectural blueprint grid background */}
+      {/* Precision grid & studio spotlight */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-35 welcome-grid-overlay"
+        className="pointer-events-none absolute inset-0 opacity-65 welcome-grid-overlay"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 welcome-spotlight"
       />
 
-      {/* Top row: project credit & skip affordance */}
-      <div className="relative z-10 flex items-center justify-between animate-welcome-up">
-        <span className="text-xs font-medium tracking-wider text-sky-400">
+      {/* Top row: project credit */}
+      <div className="relative z-10 flex flex-col items-center gap-2 pt-1 animate-welcome-up">
+        <span className="text-[11px] font-mono font-medium tracking-[0.2em] text-amber-400">
           {CAR_FIRMWARE_SPECS.projectCredit}
         </span>
-        <button
-          type="button"
-          onClick={handleSkip}
-          className="min-h-[44px] px-3 -mr-2 text-xs font-medium text-slate-300 hover:text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
-        >
-          <span>Skip</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
+        <div className="h-px w-16 bg-gradient-to-r from-transparent via-amber-400/50 to-transparent" />
       </div>
 
-      {/* Center hero focal anchor: Precision Smart Car Artwork + Identity + Live Boot LCD */}
+      {/* Center focal anchor: Tactile UGV Technical Artwork + Wordmark + Recessed LCD */}
       <div className="relative z-10 flex flex-col items-center text-center gap-6 my-auto">
-        <div className="w-full max-w-[270px] animate-car-in">
+        <div className="w-full max-w-[276px] animate-car-in">
           <svg
             viewBox="0 0 280 124"
             fill="none"
@@ -103,137 +89,137 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
             className="w-full h-auto"
             aria-hidden="true"
           >
-            {/* Ground track line */}
+            {/* Precision ground baseline */}
             <line
               x1="18"
               y1="104"
-              x2="254"
+              x2="256"
               y2="104"
-              stroke="#334155"
+              stroke="#1E293B"
               strokeWidth="1.5"
               strokeLinecap="round"
             />
             <line
               x1="36"
               y1="104"
-              x2="194"
+              x2="196"
               y2="104"
-              stroke="#0284C7"
+              stroke="#F59E0B"
               strokeWidth="2"
               strokeLinecap="round"
             />
 
-            {/* Main Smart Car Chassis Body */}
+            {/* Armored UGV Chassis Silhouette */}
             <path
-              d="M42 78 L54 50 C57 44 63 40 70 40 L146 40 C154 40 161 44 166 51 L182 65 L206 70 C213 72 218 77 218 84 L218 88 L42 88 Z"
-              fill="#1E293B"
-              stroke="#38BDF8"
+              d="M40 78 L53 49 C56 43 62 39 70 39 L146 39 C154 39 161 43 166 50 L182 64 L206 69 C213 71 218 76 218 83 L218 88 L40 88 Z"
+              fill="#121826"
+              stroke="#F59E0B"
               strokeWidth="2"
               strokeLinejoin="round"
             />
 
-            {/* Cabin / ESP32 Controller Window */}
+            {/* Recessed Cabin / Controller Bay */}
             <path
-              d="M68 48 L142 48 C147 48 152 51 156 55 L166 64 L61 64 Z"
-              fill="#0B2A1A"
+              d="M67 47 L142 47 C147 47 152 50 156 54 L166 63 L60 63 Z"
+              fill="#061D12"
               stroke="#34D399"
               strokeWidth="1.5"
               strokeLinejoin="round"
             />
 
-            {/* Mini LCD accent lines inside cabin */}
+            {/* Mini LCD lines inside bay */}
             <line
-              x1="76"
-              y1="54"
+              x1="75"
+              y1="53"
               x2="122"
-              y2="54"
+              y2="53"
               stroke="#6EE7B7"
               strokeWidth="2"
               strokeLinecap="round"
             />
             <line
-              x1="76"
-              y1="59"
+              x1="75"
+              y1="58"
               x2="106"
-              y2="59"
+              y2="58"
               stroke="#34D399"
               strokeWidth="1.5"
               strokeLinecap="round"
               opacity="0.8"
             />
 
-            {/* Ultrasonic Sensor Module Mounted on Front */}
+            {/* Front Ultrasonic Sensor Module */}
             <rect
               x="212"
-              y="68"
+              y="67"
               width="12"
               height="16"
               rx="2.5"
-              fill="#0284C7"
-              stroke="#7DD3FC"
-              strokeWidth="1.5"
+              fill="#0F172A"
+              stroke="#38BDF8"
+              strokeWidth="1.6"
             />
 
             {/* Animated Ultrasonic Waves */}
             <g className="animate-sensor-wave">
               <path
-                d="M232 69 C237 73 237 79 232 83"
+                d="M232 68 C237 72 237 78 232 82"
                 stroke="#38BDF8"
                 strokeWidth="2"
                 strokeLinecap="round"
               />
               <path
-                d="M241 64 C249 71 249 81 241 88"
+                d="M241 63 C249 70 249 80 241 87"
                 stroke="#38BDF8"
                 strokeWidth="1.8"
                 strokeLinecap="round"
                 opacity="0.7"
               />
               <path
-                d="M250 59 C261 69 261 83 250 93"
+                d="M250 58 C261 68 261 82 250 92"
                 stroke="#38BDF8"
                 strokeWidth="1.5"
                 strokeLinecap="round"
-                opacity="0.4"
+                opacity="0.38"
               />
             </g>
 
-            {/* Bluetooth Signal Arcs Above Roof */}
+            {/* Telemetry Signal Arcs */}
             <path
-              d="M99 28 C105 23 115 23 121 28"
-              stroke="#7DD3FC"
+              d="M99 27 C105 22 115 22 121 27"
+              stroke="#FCD34D"
               strokeWidth="1.8"
               strokeLinecap="round"
             />
             <path
-              d="M92 21 C102 13 118 13 128 21"
-              stroke="#38BDF8"
-              strokeWidth="1.6"
+              d="M92 20 C102 12 118 12 128 20"
+              stroke="#F59E0B"
+              strokeWidth="1.5"
               strokeLinecap="round"
               opacity="0.55"
             />
 
             {/* Rear Wheel */}
-            <circle cx="80" cy="88" r="16" fill="#0F172A" stroke="#94A3B8" strokeWidth="3" />
-            <circle cx="80" cy="88" r="7" fill="#1E293B" stroke="#38BDF8" strokeWidth="1.8" />
-            <circle cx="80" cy="88" r="2.2" fill="#7DD3FC" />
+            <circle cx="80" cy="88" r="16" fill="#080B12" stroke="#64748B" strokeWidth="3" />
+            <circle cx="80" cy="88" r="7" fill="#121826" stroke="#F59E0B" strokeWidth="1.8" />
+            <circle cx="80" cy="88" r="2.2" fill="#FDE68A" />
 
             {/* Front Wheel */}
-            <circle cx="178" cy="88" r="16" fill="#0F172A" stroke="#94A3B8" strokeWidth="3" />
-            <circle cx="178" cy="88" r="7" fill="#1E293B" stroke="#38BDF8" strokeWidth="1.8" />
-            <circle cx="178" cy="88" r="2.2" fill="#7DD3FC" />
+            <circle cx="178" cy="88" r="16" fill="#080B12" stroke="#64748B" strokeWidth="3" />
+            <circle cx="178" cy="88" r="7" fill="#121826" stroke="#F59E0B" strokeWidth="1.8" />
+            <circle cx="178" cy="88" r="2.2" fill="#FDE68A" />
           </svg>
         </div>
 
-        {/* Title & Subtitle */}
+        {/* Title & Clean Unboxed Subtitle */}
         <div className="space-y-2 animate-welcome-delay-1">
-          <p className="text-xs font-medium tracking-widest text-slate-400">
-            Welcome to
+          <p className="text-[11px] font-mono tracking-[0.26em] text-slate-400">
+            WELCOME TO
           </p>
-          <h1 className="font-display font-bold text-3xl tracking-tight text-white">
+          <h1 className="font-display font-bold text-[34px] leading-none tracking-tight text-white">
             UGV BY RGP
           </h1>
-          <p className="text-xs text-slate-300 flex items-center justify-center gap-2">
+          <p className="text-xs text-slate-400 flex items-center justify-center gap-2 pt-0.5">
             <span>Version 1.0</span>
             <span aria-hidden="true" className="text-slate-600">
               ·
@@ -246,23 +232,25 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
           </p>
         </div>
 
-        {/* Authentic 16x2 Boot LCD Mirror */}
-        <div className="w-full max-w-[272px] bg-[#0B2A1A] border border-emerald-500/40 rounded-xl px-4 py-3 text-left font-mono text-sm leading-relaxed tracking-[0.09em] text-[#6EE7B7] select-none animate-welcome-delay-2">
-          <div className="whitespace-pre overflow-hidden">{lcdLines[0]}</div>
-          <div className="whitespace-pre overflow-hidden text-[#34D399]">{lcdLines[1]}</div>
+        {/* Authentic Recessed 16x2 Boot LCD */}
+        <div className="w-full max-w-[276px] p-1.5 rounded-xl bg-[#0D131F] border border-slate-700/70 animate-welcome-delay-2">
+          <div className="ugv-lcd-screen rounded-lg px-4 py-3 text-left font-mono text-sm leading-relaxed tracking-[0.09em] text-[#6EE7B7] select-none">
+            <div className="whitespace-pre overflow-hidden">{lcdLines[0]}</div>
+            <div className="whitespace-pre overflow-hidden text-[#34D399]">{lcdLines[1]}</div>
+          </div>
         </div>
       </div>
 
-      {/* Bottom 4-second progress bar & countdown */}
+      {/* Bottom 4-second progress bar & tabular countdown */}
       <div className="relative z-10 space-y-2.5 animate-welcome-delay-3">
         <div className="flex items-center justify-between text-xs text-slate-400">
           <span>Starting controller</span>
-          <span className="font-mono tabular-nums text-sky-400 font-medium">
+          <span className="font-mono tabular-nums text-amber-400 font-semibold">
             {secondsLeft}s
           </span>
         </div>
-        <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
-          <div className="h-full w-full bg-sky-500 rounded-full animate-welcome-progress" />
+        <div className="h-1.5 w-full bg-slate-800/90 rounded-full overflow-hidden">
+          <div className="h-full w-full bg-gradient-to-r from-amber-500 to-sky-400 rounded-full animate-welcome-progress" />
         </div>
       </div>
     </div>
