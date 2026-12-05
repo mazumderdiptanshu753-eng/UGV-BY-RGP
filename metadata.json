@@ -1,0 +1,6 @@
+{
+  "name": "ESP32 Rover",
+  "description": "Control an ESP32 Bluetooth RC car using voice commands, typed instructions, or manual controls in English and Bengali.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": []
+}

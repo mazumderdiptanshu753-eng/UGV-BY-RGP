@@ -1,0 +1,626 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ExternalLink,
+  Mic,
+  MicOff,
+  Send,
+} from 'lucide-react';
+import { WelcomeScreen } from './components/WelcomeScreen';
+import { useVoiceControl } from './hooks/useVoiceControl';
+import { bluetoothManager } from './lib/bluetooth';
+import { parseRoverCommand } from './lib/commandParser';
+import { parseCarTelemetry } from './lib/telemetryParser';
+import {
+  BLUETOOTH_PROFILES,
+  CAR_FIRMWARE_SPECS,
+  DEFAULT_PROTOCOL,
+  type BleStatus,
+  type LiveCarDisplay,
+  type ParsedStep,
+  type RoverCommandType,
+} from './types/rover';
+
+const DEFAULT_BLE_PROFILE = BLUETOOTH_PROFILES[0];
+
+const INITIAL_DISPLAY: LiveCarDisplay = {
+  mode: 'stop',
+  kmh: null,
+  pwm: null,
+  obstacleCm: null,
+  obstacleAlert: false,
+  buzzerActive: false,
+  lcdLine1: null,
+  lcdLine2: null,
+  hasLiveTelemetry: false,
+  telemetryPackets: 0,
+};
+
+const MODE_LABEL: Record<RoverCommandType, string> = {
+  start: 'START',
+  back: 'BACK',
+  left: 'LEFT',
+  right: 'RIGHT',
+  stop: 'STOP',
+};
+
+export default function App() {
+  const [showWelcome, setShowWelcome] = useState(true);
+  const [bleStatus, setBleStatus] = useState<BleStatus>('disconnected');
+  const [deviceName, setDeviceName] = useState<string | null>(null);
+
+  const [continuousVoice, setContinuousVoice] = useState(false);
+  const [commandInput, setCommandInput] = useState('');
+
+  const [display, setDisplay] = useState<LiveCarDisplay>(INITIAL_DISPLAY);
+  const [statusNote, setStatusNote] = useState<string>(
+    `Connect ${CAR_FIRMWARE_SPECS.btDeviceName} over Bluetooth`
+  );
+
+  const queueTimerRef = useRef<number | null>(null);
+  const backDelayTimerRef = useRef<number | null>(null);
+  const queueRef = useRef<ParsedStep[]>([]);
+
+  const bleStatusRef = useRef(bleStatus);
+  const currentModeRef = useRef<RoverCommandType>('stop');
+
+  useEffect(() => {
+    bleStatusRef.current = bleStatus;
+  }, [bleStatus]);
+
+  useEffect(() => {
+    currentModeRef.current = display.mode;
+  }, [display.mode]);
+
+  const clearTimers = useCallback(() => {
+    if (queueTimerRef.current !== null) {
+      window.clearTimeout(queueTimerRef.current);
+      queueTimerRef.current = null;
+    }
+    if (backDelayTimerRef.current !== null) {
+      window.clearTimeout(backDelayTimerRef.current);
+      backDelayTimerRef.current = null;
+    }
+    queueRef.current = [];
+  }, []);
+
+  const transmitPayload = useCallback(async (payload: string) => {
+    const isLive = bleStatusRef.current === 'connected' && bluetoothManager.isConnected;
+
+    if (!isLive) {
+      setStatusNote(`Not connected — tap Connect BT to send "${payload}"`);
+      return false;
+    }
+
+    try {
+      await bluetoothManager.send(payload);
+      setStatusNote(`Sent → ${payload}`);
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Bluetooth send failed';
+      setStatusNote(msg);
+      return false;
+    }
+  }, []);
+
+  const sendCarCommand = useCallback(
+    (cmdType: RoverCommandType) => {
+      const p = DEFAULT_PROTOCOL;
+
+      // Firmware requires currentMode == "STOP" before accepting BACK:
+      // automatically send STOP first if car is moving!
+      if (cmdType === 'back' && currentModeRef.current !== 'stop') {
+        void transmitPayload(p.stop).then((ok) => {
+          if (!ok) return;
+          setDisplay((prev) => ({ ...prev, mode: 'stop' }));
+          setStatusNote(`Sent ${p.stop} → sending ${p.back}...`);
+          if (backDelayTimerRef.current !== null) {
+            window.clearTimeout(backDelayTimerRef.current);
+          }
+          backDelayTimerRef.current = window.setTimeout(() => {
+            void transmitPayload(p.back);
+            setDisplay((prev) => ({ ...prev, mode: 'back' }));
+          }, 260);
+        });
+        return;
+      }
+
+      void transmitPayload(p[cmdType]).then((ok) => {
+        if (ok) {
+          setDisplay((prev) => ({ ...prev, mode: cmdType }));
+        }
+      });
+    },
+    [transmitPayload]
+  );
+
+  const runNextInQueue = useCallback(() => {
+    const next = queueRef.current.shift();
+    if (!next) return;
+
+    sendCarCommand(next.type);
+
+    if (typeof next.durationMs === 'number' && next.durationMs > 0) {
+      queueTimerRef.current = window.setTimeout(() => {
+        if (queueRef.current.length > 0) {
+          runNextInQueue();
+        } else if (next.type === 'start') {
+          sendCarCommand('stop');
+        }
+      }, next.durationMs);
+    }
+  }, [sendCarCommand]);
+
+  const handleNaturalCommand = useCallback(
+    (rawText: string, source: 'typed' | 'voice') => {
+      const trimmed = rawText.trim();
+      if (!trimmed) return;
+
+      const steps = parseRoverCommand(trimmed, DEFAULT_PROTOCOL);
+      if (steps.length === 0) {
+        setStatusNote(
+          `${source === 'voice' ? 'Heard' : 'Unknown'}: "${trimmed}" (use start, back, left, right, stop)`
+        );
+        return;
+      }
+
+      clearTimers();
+      queueRef.current = [...steps];
+      runNextInQueue();
+    },
+    [clearTimers, runNextInQueue]
+  );
+
+  const handleDirectCommand = useCallback(
+    (cmd: RoverCommandType) => {
+      clearTimers();
+      sendCarCommand(cmd);
+    },
+    [clearTimers, sendCarCommand]
+  );
+
+  const handleFormSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!commandInput.trim()) return;
+    handleNaturalCommand(commandInput, 'typed');
+    setCommandInput('');
+  };
+
+  const handleIncomingRx = useCallback((msg: string) => {
+    const parsed = parseCarTelemetry(msg);
+    if (parsed) {
+      setDisplay((prev) => ({
+        mode: parsed.mode ?? prev.mode,
+        kmh: typeof parsed.kmh === 'number' ? parsed.kmh : prev.kmh,
+        pwm: typeof parsed.pwm === 'number' ? parsed.pwm : prev.pwm,
+        obstacleCm:
+          typeof parsed.obstacleCm === 'number' ? parsed.obstacleCm : prev.obstacleCm,
+        obstacleAlert:
+          typeof parsed.obstacleAlert === 'boolean'
+            ? parsed.obstacleAlert
+            : prev.obstacleAlert,
+        buzzerActive:
+          typeof parsed.buzzerActive === 'boolean'
+            ? parsed.buzzerActive
+            : prev.buzzerActive,
+        lcdLine1: typeof parsed.lcdLine1 === 'string' ? parsed.lcdLine1 : prev.lcdLine1,
+        lcdLine2: typeof parsed.lcdLine2 === 'string' ? parsed.lcdLine2 : prev.lcdLine2,
+        hasLiveTelemetry: true,
+        telemetryPackets: prev.telemetryPackets + 1,
+      }));
+      return;
+    }
+    setStatusNote(`RX ← ${msg}`);
+  }, []);
+
+  const handleConnectBle = useCallback(async () => {
+    setBleStatus('connecting');
+    setDisplay(INITIAL_DISPLAY);
+
+    try {
+      const result = await bluetoothManager.connect(DEFAULT_BLE_PROFILE, {
+        onRxData: handleIncomingRx,
+        onDisconnect: () => {
+          setBleStatus('disconnected');
+          setDeviceName(null);
+          setDisplay(INITIAL_DISPLAY);
+          setStatusNote('Bluetooth disconnected');
+        },
+      });
+      setBleStatus('connected');
+      setDeviceName(result.deviceName);
+      setStatusNote(`Connected: ${result.deviceName}`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Bluetooth connection failed';
+      const isCancelled = /cancel|chosen/i.test(message);
+      setBleStatus(isCancelled ? 'disconnected' : 'error');
+      if (!isCancelled) {
+        setStatusNote(message);
+      }
+    }
+  }, [handleIncomingRx]);
+
+  const handleDisconnect = useCallback(() => {
+    clearTimers();
+    bluetoothManager.disconnect();
+    setBleStatus('disconnected');
+    setDeviceName(null);
+    setDisplay(INITIAL_DISPLAY);
+    setStatusNote('Disconnected');
+  }, [clearTimers]);
+
+  const voice = useVoiceControl({
+    language: 'en-US',
+    continuous: continuousVoice,
+    onFinalTranscript: (transcript) => handleNaturalCommand(transcript, 'voice'),
+  });
+
+  const handleWelcomeComplete = useCallback(() => {
+    setShowWelcome(false);
+  }, []);
+
+  // Keyboard shortcuts when using on laptop
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (showWelcome || e.repeat) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      switch (e.key.toLowerCase()) {
+        case 'w':
+        case 'arrowup':
+          e.preventDefault();
+          handleDirectCommand('start');
+          break;
+        case 's':
+        case 'arrowdown':
+          e.preventDefault();
+          handleDirectCommand('back');
+          break;
+        case 'a':
+        case 'arrowleft':
+          e.preventDefault();
+          handleDirectCommand('left');
+          break;
+        case 'd':
+        case 'arrowright':
+          e.preventDefault();
+          handleDirectCommand('right');
+          break;
+        case ' ':
+          e.preventDefault();
+          handleDirectCommand('stop');
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showWelcome, handleDirectCommand]);
+
+  useEffect(() => {
+    return () => clearTimers();
+  }, [clearTimers]);
+
+  // Compute exact 16x2 Car LCD lines strictly from live car Bluetooth telemetry
+  const isConnected = bleStatus === 'connected';
+  let lcdLine1 = 'WAITING FOR BT  ';
+  let lcdLine2 = 'OBS: --- cm     ';
+
+  if (isConnected) {
+    if (display.hasLiveTelemetry) {
+      const kmhStr = String(display.kmh ?? 0).padStart(2, ' ');
+      const dirStr = MODE_LABEL[display.mode].padEnd(5, ' ');
+      lcdLine1 =
+        display.lcdLine1 ??
+        (display.obstacleAlert ? '>> OBSTACLE <<  ' : `${kmhStr}km/h DIR:${dirStr}`);
+      lcdLine2 =
+        display.lcdLine2 ??
+        `OBS: ${display.obstacleCm !== null ? String(display.obstacleCm).padStart(3, ' ') : '---'} cm     `;
+    } else {
+      lcdLine1 = 'BT CONNECTED    ';
+      lcdLine2 = 'AWAITING DATA...';
+    }
+  }
+
+  const isObstacleClose =
+    display.obstacleAlert ||
+    (display.obstacleCm !== null &&
+      display.obstacleCm < CAR_FIRMWARE_SPECS.obstacleThresholdCm &&
+      display.obstacleCm > 2);
+
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+
+  return (
+    <div className="min-h-[100dvh] w-full bg-slate-100 flex items-center justify-center sm:py-3">
+      {/* Mobile-Screen Single-Viewport Controller Frame */}
+      <div className="relative w-full max-w-[430px] h-[100dvh] sm:h-[min(820px,96dvh)] bg-[#F6F8FA] sm:rounded-2xl sm:border sm:border-slate-300 flex flex-col overflow-hidden">
+        {showWelcome && <WelcomeScreen onComplete={handleWelcomeComplete} />}
+
+        {/* Clean Mobile Top Bar (52px) */}
+        <header className="h-[52px] shrink-0 bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-4">
+          <span className="font-display font-bold text-sm tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+            UGV BY RGP
+          </span>
+
+          <div className="shrink-0">
+            {isConnected ? (
+              <button
+                type="button"
+                onClick={handleDisconnect}
+                className="px-3 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-300 rounded-md whitespace-nowrap cursor-pointer"
+              >
+                Disconnect
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleConnectBle()}
+                disabled={bleStatus === 'connecting'}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-50 rounded-md whitespace-nowrap cursor-pointer"
+              >
+                {bleStatus === 'connecting' ? 'Pairing...' : 'Connect BT'}
+              </button>
+            )}
+          </div>
+        </header>
+
+        {isInIframe && !isConnected && (
+          <div className="shrink-0 bg-amber-50 border-b border-amber-200 px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] text-amber-900">
+            <span className="truncate">Bluetooth needs a full browser tab</span>
+            <a
+              href={window.location.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-900 text-white font-medium rounded whitespace-nowrap shrink-0"
+            >
+              <ExternalLink className="w-3 h-3" />
+              <span>Open Tab</span>
+            </a>
+          </div>
+        )}
+
+        {/* DRIVE SCREEN: Fits 100% on One Single Mobile Screen (Zero Scroll) */}
+        <main className="flex-1 min-h-0 flex flex-col justify-between gap-2.5 p-3 overflow-hidden">
+          {/* 1. Live 16x2 Car LCD + Real-Time Sensor Telemetry */}
+          <section
+            aria-label="Live Car Display"
+            className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col gap-2.5 shrink-0"
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span
+                className={`font-medium ${
+                  isConnected
+                    ? display.hasLiveTelemetry
+                      ? 'text-emerald-700'
+                      : 'text-sky-700'
+                    : 'text-slate-500'
+                }`}
+              >
+                {isConnected
+                  ? display.hasLiveTelemetry
+                    ? `● Live Car Data · ${display.telemetryPackets} pkt`
+                    : `● Connected: ${deviceName ?? 'Car'}`
+                  : '○ Bluetooth Disconnected'}
+              </span>
+              <span className="font-mono text-slate-500">
+                {display.buzzerActive
+                  ? 'BUZZER ON'
+                  : isObstacleClose
+                  ? 'OBSTACLE'
+                  : MODE_LABEL[display.mode]}
+              </span>
+            </div>
+
+            {/* Authentic 16x2 Car LCD Mirror */}
+            <div
+              aria-label="Real-time 16x2 car LCD readout"
+              className="w-full bg-[#0B2A1A] border-2 border-slate-800 rounded-lg px-3.5 py-2.5 font-mono text-base sm:text-[17px] leading-snug tracking-[0.09em] text-[#6EE7B7] select-none"
+            >
+              <div className="whitespace-pre overflow-hidden">{lcdLine1}</div>
+              <div className="whitespace-pre overflow-hidden text-[#34D399]">{lcdLine2}</div>
+            </div>
+
+            {/* 3 Live Numeric Readouts from Car */}
+            <div className="grid grid-cols-3 divide-x divide-slate-200 pt-0.5 text-center">
+              <div className="px-1">
+                <div className="text-[10px] text-slate-500">Speed</div>
+                <div className="font-mono tabular-nums text-sm font-semibold text-slate-900">
+                  {display.kmh !== null ? `${display.kmh} km/h` : '--'}
+                </div>
+              </div>
+              <div className="px-1">
+                <div className="text-[10px] text-slate-500">Obstacle</div>
+                <div
+                  className={`font-mono tabular-nums text-sm font-semibold ${
+                    isObstacleClose ? 'text-rose-600' : 'text-slate-900'
+                  }`}
+                >
+                  {display.obstacleCm !== null ? `${display.obstacleCm} cm` : '--'}
+                </div>
+              </div>
+              <div className="px-1">
+                <div className="text-[10px] text-slate-500">PWM</div>
+                <div className="font-mono tabular-nums text-sm font-semibold text-slate-900">
+                  {display.pwm !== null ? display.pwm : '--'}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 2. Compact Voice + Typing Command Deck */}
+          <section
+            aria-label="Voice and Text Commands"
+            className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col gap-2 shrink-0"
+          >
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={voice.toggleListening}
+                disabled={!voice.supported}
+                className={`flex-1 min-h-[44px] px-3 rounded-lg font-medium text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 ${
+                  voice.isListening
+                    ? 'bg-rose-600 text-white hover:bg-rose-700'
+                    : 'bg-sky-600 text-white hover:bg-sky-700'
+                }`}
+              >
+                {voice.isListening ? (
+                  <>
+                    <MicOff className="w-4 h-4 shrink-0" />
+                    <span>Listening — Stop</span>
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-4 h-4 shrink-0" />
+                    <span>Voice Command (EN)</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setContinuousVoice((v) => !v)}
+                aria-pressed={continuousVoice}
+                className={`h-[44px] px-3 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  continuousVoice
+                    ? 'bg-slate-900 border-slate-900 text-white'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                Auto
+              </button>
+            </div>
+
+            <form onSubmit={handleFormSubmit} className="flex items-center gap-2">
+              <input
+                type="text"
+                value={commandInput}
+                onChange={(e) => setCommandInput(e.target.value)}
+                placeholder="Type: start, back, left, right, stop"
+                autoComplete="off"
+                className="flex-1 min-w-0 h-[42px] px-3 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:bg-white"
+              />
+              <button
+                type="submit"
+                className="h-[42px] px-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Send</span>
+              </button>
+            </form>
+
+            <div className="text-[11px] text-slate-600 flex items-center justify-between gap-2 px-0.5">
+              <span className="truncate">
+                {voice.error ? (
+                  <span className="text-rose-600">{voice.error}</span>
+                ) : voice.interimText ? (
+                  <span className="text-sky-700 font-medium">
+                    Hearing: &ldquo;{voice.interimText}&rdquo;
+                  </span>
+                ) : (
+                  <span>{statusNote}</span>
+                )}
+              </span>
+              {typeof window !== 'undefined' &&
+                window.self !== window.top &&
+                /iframe|permissions policy/i.test(statusNote) && (
+                  <a
+                    href={window.location.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-sky-700 font-semibold underline whitespace-nowrap shrink-0"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>New Tab</span>
+                  </a>
+                )}
+            </div>
+          </section>
+
+          {/* 3. Thumb-Zone 5-Command Car Remote Pad */}
+          <section
+            aria-label="Manual Car Remote"
+            className="flex-1 min-h-0 bg-white border border-slate-200 rounded-xl p-3 flex flex-col justify-center"
+          >
+            <div className="grid grid-cols-3 grid-rows-3 gap-2.5 w-full max-w-[300px] h-full max-h-[250px] mx-auto select-none">
+              <div />
+              <button
+                type="button"
+                aria-label="START"
+                onClick={() => handleDirectCommand('start')}
+                className={`min-h-[58px] rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 cursor-pointer ${
+                  display.mode === 'start'
+                    ? 'bg-sky-600 border-sky-700 text-white'
+                    : 'bg-slate-50 border-slate-300 text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <ArrowUp className="w-6 h-6" />
+                <span className="text-[11px] font-mono font-semibold">START</span>
+              </button>
+              <div />
+
+              <button
+                type="button"
+                aria-label="LEFT"
+                onClick={() => handleDirectCommand('left')}
+                className={`min-h-[58px] rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 cursor-pointer ${
+                  display.mode === 'left'
+                    ? 'bg-sky-600 border-sky-700 text-white'
+                    : 'bg-slate-50 border-slate-300 text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <ArrowLeft className="w-6 h-6" />
+                <span className="text-[11px] font-mono font-semibold">LEFT</span>
+              </button>
+
+              <button
+                type="button"
+                aria-label="STOP"
+                onClick={() => handleDirectCommand('stop')}
+                className={`min-h-[58px] rounded-xl border font-display font-bold text-sm flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
+                  display.mode === 'stop'
+                    ? 'bg-rose-600 border-rose-700 text-white'
+                    : 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100'
+                }`}
+              >
+                STOP
+              </button>
+
+              <button
+                type="button"
+                aria-label="RIGHT"
+                onClick={() => handleDirectCommand('right')}
+                className={`min-h-[58px] rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 cursor-pointer ${
+                  display.mode === 'right'
+                    ? 'bg-sky-600 border-sky-700 text-white'
+                    : 'bg-slate-50 border-slate-300 text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <ArrowRight className="w-6 h-6" />
+                <span className="text-[11px] font-mono font-semibold">RIGHT</span>
+              </button>
+
+              <div />
+              <button
+                type="button"
+                aria-label="BACK"
+                onClick={() => handleDirectCommand('back')}
+                className={`min-h-[58px] rounded-xl border flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 cursor-pointer ${
+                  display.mode === 'back'
+                    ? 'bg-amber-600 border-amber-700 text-white'
+                    : 'bg-slate-50 border-slate-300 text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <ArrowDown className="w-6 h-6" />
+                <span className="text-[11px] font-mono font-semibold">BACK</span>
+              </button>
+              <div />
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  );
+}
