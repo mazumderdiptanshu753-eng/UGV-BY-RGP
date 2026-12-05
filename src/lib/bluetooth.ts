@@ -1,6 +1,7 @@
-import type { BluetoothProfile } from '../types/rover';
+import { BLUETOOTH_PROFILES, type BluetoothProfile } from '../types/rover';
 
 interface BleCharacteristicLike {
+  uuid?: string;
   value?: DataView;
   properties?: {
     write?: boolean;
@@ -15,7 +16,9 @@ interface BleCharacteristicLike {
 }
 
 interface BleServiceLike {
+  uuid?: string;
   getCharacteristic: (uuid: string) => Promise<BleCharacteristicLike>;
+  getCharacteristics?: () => Promise<BleCharacteristicLike[]>;
 }
 
 interface BleGattServerLike {
@@ -23,6 +26,7 @@ interface BleGattServerLike {
   connect: () => Promise<BleGattServerLike>;
   disconnect: () => void;
   getPrimaryService: (uuid: string) => Promise<BleServiceLike>;
+  getPrimaryServices?: () => Promise<BleServiceLike[]>;
 }
 
 interface BleDeviceLike {
@@ -76,6 +80,57 @@ export class Esp32BluetoothManager {
     return Boolean(this.device?.gatt?.connected && this.txChar);
   }
 
+  private async resolveCharacteristics(
+    server: BleGattServerLike,
+    preferredProfile: BluetoothProfile
+  ): Promise<{ txChar: BleCharacteristicLike; rxChar: BleCharacteristicLike | null }> {
+    const candidates: BluetoothProfile[] = [
+      preferredProfile,
+      ...BLUETOOTH_PROFILES.filter((p) => p.serviceUuid !== preferredProfile.serviceUuid),
+    ];
+
+    // 1. Try known standard ESP32 / BLE UART profiles (Nordic UART, HM-10 FFE0, Custom)
+    for (const candidate of candidates) {
+      try {
+        const service = await server.getPrimaryService(candidate.serviceUuid.trim().toLowerCase());
+        const txUuid = candidate.txCharUuid.trim().toLowerCase();
+        const rxUuid = candidate.rxCharUuid.trim().toLowerCase();
+        const txChar = await service.getCharacteristic(txUuid);
+        let rxChar: BleCharacteristicLike | null = null;
+        if (rxUuid) {
+          try {
+            rxChar = rxUuid === txUuid ? txChar : await service.getCharacteristic(rxUuid);
+          } catch {
+            rxChar = null;
+          }
+        }
+        return { txChar, rxChar };
+      } catch {
+        // Try next profile
+      }
+    }
+
+    // 2. Fallback: scan any primary service for a writable TX + notify RX characteristic
+    if (server.getPrimaryServices) {
+      const services = await server.getPrimaryServices();
+      for (const service of services) {
+        if (!service.getCharacteristics) continue;
+        const chars = await service.getCharacteristics();
+        const txChar = chars.find(
+          (c) => c.properties?.write || c.properties?.writeWithoutResponse
+        );
+        if (txChar) {
+          const rxChar = chars.find((c) => c.properties?.notify) ?? null;
+          return { txChar, rxChar };
+        }
+      }
+    }
+
+    throw new Error(
+      'Connected device does not expose a compatible BLE UART service (Nordic UART / FFE0).'
+    );
+  }
+
   public async connect(
     profile: BluetoothProfile,
     callbacks: BleConnectionCallbacks,
@@ -89,21 +144,25 @@ export class Esp32BluetoothManager {
     }
 
     this.disconnect();
-
-    const serviceUuid = profile.serviceUuid.trim().toLowerCase();
-    const txUuid = profile.txCharUuid.trim().toLowerCase();
-    const rxUuid = profile.rxCharUuid.trim().toLowerCase();
     this.appendNewline = profile.appendNewline;
+
+    // Request access to all common ESP32 BLE UART services so any BLE car sketch works automatically
+    const allServiceUuids = Array.from(
+      new Set([
+        profile.serviceUuid.trim().toLowerCase(),
+        ...BLUETOOTH_PROFILES.map((p) => p.serviceUuid.trim().toLowerCase()),
+      ])
+    );
 
     const cleanPrefix = namePrefix?.trim();
     const requestOptions = cleanPrefix
       ? {
           filters: [{ namePrefix: cleanPrefix }],
-          optionalServices: [serviceUuid],
+          optionalServices: allServiceUuids,
         }
       : {
           acceptAllDevices: true,
-          optionalServices: [serviceUuid],
+          optionalServices: allServiceUuids,
         };
 
     let device: BleDeviceLike;
@@ -113,51 +172,44 @@ export class Esp32BluetoothManager {
       const msg = err instanceof Error ? err.message : String(err);
       if (/permissions policy|disallowed/i.test(msg)) {
         throw new Error(
-          'Browser preview iframe blocks Bluetooth access. Open this app in a new tab to pair your ESP32.'
+          'Preview box blocks Bluetooth. Tap Open Tab above to connect your ESP32.'
         );
       }
       throw err;
     }
     if (!device.gatt) {
-      throw new Error('Selected Bluetooth device does not expose a GATT server.');
+      throw new Error('Selected Bluetooth device does not support BLE GATT.');
     }
 
     const server = await device.gatt.connect();
-    const service = await server.getPrimaryService(serviceUuid);
-    const txChar = await service.getCharacteristic(txUuid);
+    const { txChar, rxChar } = await this.resolveCharacteristics(server, profile);
 
-    let rxChar: BleCharacteristicLike | null = null;
     let hasRx = false;
-
-    if (rxUuid) {
+    if (rxChar && rxChar.properties?.notify !== false) {
       try {
-        rxChar = rxUuid === txUuid ? txChar : await service.getCharacteristic(rxUuid);
-        if (rxChar.properties?.notify !== false) {
-          await rxChar.startNotifications();
-          this.rxHandler = (ev: Event) => {
-            const target = ev.target as unknown as BleCharacteristicLike | null;
-            if (!target?.value) return;
-            const chunk = this.decoder.decode(target.value);
-            this.rxBuffer += chunk;
-            const lines = this.rxBuffer.split(/\r?\n/);
-            this.rxBuffer = lines.pop() ?? '';
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (trimmed) callbacks.onRxData(trimmed);
+        await rxChar.startNotifications();
+        this.rxHandler = (ev: Event) => {
+          const target = ev.target as unknown as BleCharacteristicLike | null;
+          if (!target?.value) return;
+          const chunk = this.decoder.decode(target.value);
+          this.rxBuffer += chunk;
+          const lines = this.rxBuffer.split(/\r?\n/);
+          this.rxBuffer = lines.pop() ?? '';
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (trimmed) callbacks.onRxData(trimmed);
+          }
+          if (!chunk.includes('\n') && this.rxBuffer.length > 0 && this.rxBuffer.length < 32) {
+            const immediate = this.rxBuffer.trim();
+            if (immediate.startsWith('OK:')) {
+              callbacks.onRxData(immediate);
+              this.rxBuffer = '';
             }
-            if (!chunk.includes('\n') && this.rxBuffer.length > 0 && this.rxBuffer.length < 32) {
-              const immediate = this.rxBuffer.trim();
-              if (immediate.startsWith('OK:')) {
-                callbacks.onRxData(immediate);
-                this.rxBuffer = '';
-              }
-            }
-          };
-          rxChar.addEventListener('characteristicvaluechanged', this.rxHandler);
-          hasRx = true;
-        }
+          }
+        };
+        rxChar.addEventListener('characteristicvaluechanged', this.rxHandler);
+        hasRx = true;
       } catch {
-        // RX notifications are optional; TX drive control still works cleanly.
         hasRx = false;
       }
     }
@@ -170,7 +222,7 @@ export class Esp32BluetoothManager {
 
     this.device = device;
     this.txChar = txChar;
-    this.rxChar = rxChar;
+    this.rxChar = hasRx ? rxChar : null;
 
     return {
       deviceName: device.name || 'ESP32 BLE Device',
@@ -187,7 +239,7 @@ export class Esp32BluetoothManager {
     const bytes = this.encoder.encode(wireText);
     const tx = this.txChar;
 
-    // Serialize BLE writes to avoid GATT busy errors on rapid commands
+    // Serialize BLE writes to avoid GATT busy errors on rapid taps
     this.writeChain = this.writeChain
       .catch(() => undefined)
       .then(async () => {

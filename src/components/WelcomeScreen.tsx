@@ -57,7 +57,7 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
     <div
       role="region"
       aria-label="Welcome screen"
-      className={`absolute inset-0 z-40 bg-[#080B12] text-slate-100 flex flex-col justify-between p-6 overflow-hidden transition-all duration-300 ease-out ${
+      className={`absolute inset-0 z-40 bg-[#080B12] text-slate-100 flex flex-col justify-between px-6 py-5 sm:p-6 safe-top safe-bottom overflow-hidden transition-all duration-300 ease-out ${
         isExiting ? 'opacity-0 scale-[1.02] pointer-events-none' : 'opacity-100 scale-100'
       }`}
     >
@@ -80,8 +80,8 @@ export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
       </div>
 
       {/* Center focal anchor: Tactile UGV Technical Artwork + Wordmark + Recessed LCD */}
-      <div className="relative z-10 flex flex-col items-center text-center gap-6 my-auto">
-        <div className="w-full max-w-[276px] animate-car-in">
+      <div className="relative z-10 flex flex-col items-center text-center gap-4 sm:gap-6 my-auto">
+        <div className="w-full max-w-[248px] sm:max-w-[276px] animate-car-in">
           <svg
             viewBox="0 0 280 124"
             fill="none"

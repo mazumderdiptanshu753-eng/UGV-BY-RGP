@@ -50,6 +50,46 @@ const MODE_LABEL: Record<RoverCommandType, string> = {
   stop: 'STOP',
 };
 
+const SEGMENTS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+
+function triggerHaptic(pattern: number | number[]) {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(pattern);
+    } catch {
+      // Ignore on unsupported browsers
+    }
+  }
+}
+
+function TelemetrySegments({
+  activeCount,
+  tone,
+}: {
+  activeCount: number;
+  tone: 'amber' | 'sky' | 'rose';
+}) {
+  const activeClass =
+    tone === 'rose'
+      ? 'bg-rose-500'
+      : tone === 'amber'
+      ? 'bg-amber-400'
+      : 'bg-sky-400';
+
+  return (
+    <div aria-hidden="true" className="flex items-center justify-center gap-0.5 mt-1.5 px-2">
+      {SEGMENTS.map((idx) => (
+        <span
+          key={idx}
+          className={`h-[3px] flex-1 rounded-full transition-colors duration-150 ${
+            idx < activeCount ? activeClass : 'bg-slate-800'
+          }`}
+        />
+      ))}
+    </div>
+  );
+}
+
 export default function App() {
   const [showWelcome, setShowWelcome] = useState(true);
   const [bleStatus, setBleStatus] = useState<BleStatus>('disconnected');
@@ -66,6 +106,8 @@ export default function App() {
   const queueTimerRef = useRef<number | null>(null);
   const backDelayTimerRef = useRef<number | null>(null);
   const queueRef = useRef<ParsedStep[]>([]);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const lastObstacleAlertRef = useRef(false);
 
   const bleStatusRef = useRef(bleStatus);
   const currentModeRef = useRef<RoverCommandType>('stop');
@@ -112,6 +154,7 @@ export default function App() {
   const sendCarCommand = useCallback(
     (cmdType: RoverCommandType) => {
       const p = DEFAULT_PROTOCOL;
+      triggerHaptic(cmdType === 'stop' ? [22, 26, 22] : 14);
 
       // Firmware requires currentMode == "STOP" before accepting BACK:
       // automatically send STOP first if car is moving!
@@ -190,36 +233,53 @@ export default function App() {
     if (!commandInput.trim()) return;
     handleNaturalCommand(commandInput, 'typed');
     setCommandInput('');
+    inputRef.current?.blur();
   };
 
   const handleIncomingRx = useCallback((msg: string) => {
     const parsed = parseCarTelemetry(msg);
     if (parsed) {
-      setDisplay((prev) => ({
-        mode: parsed.mode ?? prev.mode,
-        kmh: typeof parsed.kmh === 'number' ? parsed.kmh : prev.kmh,
-        pwm: typeof parsed.pwm === 'number' ? parsed.pwm : prev.pwm,
-        obstacleCm:
-          typeof parsed.obstacleCm === 'number' ? parsed.obstacleCm : prev.obstacleCm,
-        obstacleAlert:
+      setDisplay((prev) => {
+        const nextObs =
+          typeof parsed.obstacleCm === 'number' ? parsed.obstacleCm : prev.obstacleCm;
+        const nextAlert =
           typeof parsed.obstacleAlert === 'boolean'
             ? parsed.obstacleAlert
-            : prev.obstacleAlert,
-        buzzerActive:
-          typeof parsed.buzzerActive === 'boolean'
-            ? parsed.buzzerActive
-            : prev.buzzerActive,
-        lcdLine1: typeof parsed.lcdLine1 === 'string' ? parsed.lcdLine1 : prev.lcdLine1,
-        lcdLine2: typeof parsed.lcdLine2 === 'string' ? parsed.lcdLine2 : prev.lcdLine2,
-        hasLiveTelemetry: true,
-        telemetryPackets: prev.telemetryPackets + 1,
-      }));
+            : prev.obstacleAlert;
+        const closeNow =
+          nextAlert ||
+          (nextObs !== null &&
+            nextObs < CAR_FIRMWARE_SPECS.obstacleThresholdCm &&
+            nextObs > 2);
+
+        if (closeNow && !lastObstacleAlertRef.current) {
+          triggerHaptic([35, 40, 35]);
+        }
+        lastObstacleAlertRef.current = closeNow;
+
+        return {
+          mode: parsed.mode ?? prev.mode,
+          kmh: typeof parsed.kmh === 'number' ? parsed.kmh : prev.kmh,
+          pwm: typeof parsed.pwm === 'number' ? parsed.pwm : prev.pwm,
+          obstacleCm: nextObs,
+          obstacleAlert: nextAlert,
+          buzzerActive:
+            typeof parsed.buzzerActive === 'boolean'
+              ? parsed.buzzerActive
+              : prev.buzzerActive,
+          lcdLine1: typeof parsed.lcdLine1 === 'string' ? parsed.lcdLine1 : prev.lcdLine1,
+          lcdLine2: typeof parsed.lcdLine2 === 'string' ? parsed.lcdLine2 : prev.lcdLine2,
+          hasLiveTelemetry: true,
+          telemetryPackets: prev.telemetryPackets + 1,
+        };
+      });
       return;
     }
     setStatusNote(`RX ← ${msg}`);
   }, []);
 
   const handleConnectBle = useCallback(async () => {
+    triggerHaptic(16);
     setBleStatus('connecting');
     setDisplay(INITIAL_DISPLAY);
 
@@ -233,6 +293,7 @@ export default function App() {
           setStatusNote('Bluetooth disconnected');
         },
       });
+      triggerHaptic([16, 24, 16]);
       setBleStatus('connected');
       setDeviceName(result.deviceName);
       setStatusNote(`Connected: ${result.deviceName}`);
@@ -247,6 +308,7 @@ export default function App() {
   }, [handleIncomingRx]);
 
   const handleDisconnect = useCallback(() => {
+    triggerHaptic(18);
     clearTimers();
     bluetoothManager.disconnect();
     setBleStatus('disconnected');
@@ -334,6 +396,16 @@ export default function App() {
       display.obstacleCm < CAR_FIRMWARE_SPECS.obstacleThresholdCm &&
       display.obstacleCm > 2);
 
+  // Real-telemetry 8-segment instrument bar calculations (0 when no live data)
+  const speedSegments =
+    display.kmh !== null ? Math.min(8, Math.round((display.kmh / 60) * 8)) : 0;
+  const pwmSegments =
+    display.pwm !== null ? Math.min(8, Math.round((display.pwm / 255) * 8)) : 0;
+  const obstacleSegments =
+    display.obstacleCm !== null
+      ? Math.min(8, Math.max(1, Math.round(((100 - Math.min(100, display.obstacleCm)) / 100) * 8)))
+      : 0;
+
   const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
 
   return (
@@ -342,41 +414,43 @@ export default function App() {
       <div className="relative w-full max-w-[430px] h-[100dvh] sm:h-[min(830px,96dvh)] ugv-chassis sm:rounded-[28px] sm:border sm:border-slate-700/70 sm:shadow-2xl flex flex-col overflow-hidden">
         {showWelcome && <WelcomeScreen onComplete={handleWelcomeComplete} />}
 
-        {/* Top Hardware Header Bar (54px) */}
-        <header className="h-[54px] shrink-0 bg-[#0D131F]/95 border-b border-slate-800/90 px-4 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-            <span
-              aria-hidden="true"
-              className="w-6 h-6 rounded-md bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-400 font-display font-bold text-xs"
-            >
-              U
-            </span>
-            <span className="font-display font-bold text-base tracking-wide text-slate-100">
-              UGV BY RGP
-            </span>
-          </div>
+        {/* Top Hardware Header Bar */}
+        <header className="shrink-0 bg-[#0D131F]/95 border-b border-slate-800/90 px-4 safe-top">
+          <div className="h-[52px] flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+              <span
+                aria-hidden="true"
+                className="w-6 h-6 rounded-md bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-400 font-display font-bold text-xs"
+              >
+                U
+              </span>
+              <span className="font-display font-bold text-base tracking-wide text-slate-100">
+                UGV BY RGP
+              </span>
+            </div>
 
-          <div className="shrink-0">
-            {isConnected ? (
-              <button
-                type="button"
-                onClick={handleDisconnect}
-                className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-rose-200 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <BluetoothOff className="w-3.5 h-3.5" />
-                <span>Disconnect</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void handleConnectBle()}
-                disabled={bleStatus === 'connecting'}
-                className="min-h-[36px] px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <Bluetooth className="w-3.5 h-3.5" />
-                <span>{bleStatus === 'connecting' ? 'Pairing...' : 'Connect BT'}</span>
-              </button>
-            )}
+            <div className="shrink-0">
+              {isConnected ? (
+                <button
+                  type="button"
+                  onClick={handleDisconnect}
+                  className="touch-manipulation min-h-[38px] px-3 py-1.5 text-xs font-medium text-rose-200 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 cursor-pointer"
+                >
+                  <BluetoothOff className="w-3.5 h-3.5" />
+                  <span>Disconnect</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleConnectBle()}
+                  disabled={bleStatus === 'connecting'}
+                  className="touch-manipulation min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer"
+                >
+                  <Bluetooth className="w-3.5 h-3.5" />
+                  <span>{bleStatus === 'connecting' ? 'Pairing...' : 'Connect BT'}</span>
+                </button>
+              )}
+            </div>
           </div>
         </header>
 
@@ -387,7 +461,7 @@ export default function App() {
               href={window.location.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-amber-400 text-slate-950 font-semibold rounded-md whitespace-nowrap shrink-0"
+              className="touch-manipulation inline-flex items-center gap-1 px-2.5 py-1 bg-amber-400 text-slate-950 font-semibold rounded-md whitespace-nowrap shrink-0"
             >
               <ExternalLink className="w-3 h-3" />
               <span>Open Tab</span>
@@ -396,7 +470,7 @@ export default function App() {
         )}
 
         {/* DRIVE SCREEN: Fits 100% on One Single Mobile Screen (Zero Scroll) */}
-        <main className="flex-1 min-h-0 flex flex-col justify-between gap-2.5 p-3 overflow-hidden">
+        <main className="flex-1 min-h-0 flex flex-col justify-between gap-2.5 p-3 safe-bottom overflow-hidden">
           {/* 1. Live 16x2 Car Display & Telemetry Instrument Cluster */}
           <section
             aria-label="Live Car Display"
@@ -404,7 +478,7 @@ export default function App() {
           >
             <div className="flex items-center justify-between text-[11px]">
               <span
-                className={`font-medium ${
+                className={`font-medium truncate pr-2 ${
                   isConnected
                     ? display.hasLiveTelemetry
                       ? 'text-emerald-400'
@@ -419,7 +493,7 @@ export default function App() {
                   : '○ Bluetooth Disconnected'}
               </span>
               <span
-                className={`font-mono font-semibold tracking-wider ${
+                className={`font-mono font-semibold tracking-wider shrink-0 ${
                   display.buzzerActive || isObstacleClose
                     ? 'text-rose-400'
                     : display.mode === 'stop'
@@ -436,17 +510,21 @@ export default function App() {
             </div>
 
             {/* Recessed Hardware 16x2 Car LCD Bezel */}
-            <div className="p-1.5 rounded-xl bg-[#070B12] border border-slate-800">
+            <div
+              className={`p-1.5 rounded-xl bg-[#070B12] border transition-colors ${
+                isObstacleClose ? 'border-rose-500/70' : 'border-slate-800'
+              }`}
+            >
               <div
                 aria-label="Real-time 16x2 car LCD readout"
-                className="ugv-lcd-screen w-full rounded-lg px-3.5 py-2.5 font-mono text-base sm:text-[17px] leading-snug tracking-[0.09em] text-[#6EE7B7] select-none"
+                className="ugv-lcd-screen w-full rounded-lg px-3 py-2.5 font-mono text-[15px] sm:text-[17px] leading-snug tracking-[0.08em] text-[#6EE7B7] select-none"
               >
                 <div className="whitespace-pre overflow-hidden">{lcdLine1}</div>
                 <div className="whitespace-pre overflow-hidden text-[#34D399]">{lcdLine2}</div>
               </div>
             </div>
 
-            {/* 3 Machined Live Telemetry Readouts */}
+            {/* 3 Machined Live Telemetry Readouts + Segmented Instrument Bars */}
             <div className="grid grid-cols-3 divide-x divide-slate-800 pt-0.5 text-center">
               <div className="px-1">
                 <div className="text-[10px] tracking-wider text-slate-400">Speed</div>
@@ -460,6 +538,7 @@ export default function App() {
                     '--'
                   )}
                 </div>
+                <TelemetrySegments activeCount={speedSegments} tone="amber" />
               </div>
               <div className="px-1">
                 <div className="text-[10px] tracking-wider text-slate-400">Obstacle</div>
@@ -477,12 +556,17 @@ export default function App() {
                     '--'
                   )}
                 </div>
+                <TelemetrySegments
+                  activeCount={obstacleSegments}
+                  tone={isObstacleClose ? 'rose' : 'sky'}
+                />
               </div>
               <div className="px-1">
                 <div className="text-[10px] tracking-wider text-slate-400">PWM</div>
                 <div className="font-mono tabular-nums text-sm font-semibold text-slate-100 mt-0.5">
                   {display.pwm !== null ? display.pwm : '--'}
                 </div>
+                <TelemetrySegments activeCount={pwmSegments} tone="sky" />
               </div>
             </div>
           </section>
@@ -495,9 +579,12 @@ export default function App() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={voice.toggleListening}
+                onClick={() => {
+                  triggerHaptic(14);
+                  voice.toggleListening();
+                }}
                 disabled={!voice.supported}
-                className={`flex-1 min-h-[44px] px-3.5 rounded-xl font-semibold text-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 ${
+                className={`touch-manipulation flex-1 min-h-[44px] px-3.5 rounded-xl font-semibold text-sm inline-flex items-center justify-center gap-2 transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 cursor-pointer disabled:opacity-50 ${
                   voice.isListening
                     ? 'bg-rose-600 text-white hover:bg-rose-500'
                     : 'bg-sky-500 text-slate-950 hover:bg-sky-400'
@@ -507,6 +594,14 @@ export default function App() {
                   <>
                     <MicOff className="w-4 h-4 shrink-0" />
                     <span>Listening — Stop</span>
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex items-end gap-[2px] h-3.5 ml-0.5"
+                    >
+                      <span className="w-[2.5px] h-full bg-white/90 rounded-full origin-bottom animate-voice-bar-1" />
+                      <span className="w-[2.5px] h-full bg-white/90 rounded-full origin-bottom animate-voice-bar-2" />
+                      <span className="w-[2.5px] h-full bg-white/90 rounded-full origin-bottom animate-voice-bar-3" />
+                    </span>
                   </>
                 ) : (
                   <>
@@ -518,9 +613,12 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setContinuousVoice((v) => !v)}
+                onClick={() => {
+                  triggerHaptic(12);
+                  setContinuousVoice((v) => !v);
+                }}
                 aria-pressed={continuousVoice}
-                className={`h-[44px] px-3.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
+                className={`touch-manipulation h-[44px] px-3.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer ${
                   continuousVoice
                     ? 'bg-amber-400/20 border-amber-400/60 text-amber-300'
                     : 'bg-[#0B0F17] border-slate-700/80 text-slate-300 hover:border-slate-500'
@@ -532,23 +630,25 @@ export default function App() {
 
             <form onSubmit={handleFormSubmit} className="flex items-center gap-2">
               <input
+                ref={inputRef}
                 type="text"
                 value={commandInput}
                 onChange={(e) => setCommandInput(e.target.value)}
                 placeholder="Type: start, back, left, right, stop"
                 autoComplete="off"
+                enterKeyHint="send"
                 className="flex-1 min-w-0 h-[42px] px-3.5 text-sm bg-[#080C14] border border-slate-800 rounded-xl text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400/70 focus:ring-1 focus:ring-amber-400/40"
               />
               <button
                 type="submit"
-                className="h-[42px] px-3.5 bg-slate-100 hover:bg-white text-slate-950 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                className="touch-manipulation h-[42px] px-3.5 bg-slate-100 hover:bg-white text-slate-950 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Send</span>
               </button>
             </form>
 
-            <div className="text-[11px] text-slate-400 flex items-center justify-between gap-2 px-0.5">
+            <div className="text-[11px] text-slate-400 flex items-center justify-between gap-2 px-0.5 min-h-[16px]">
               <span className="truncate">
                 {voice.error ? (
                   <span className="text-rose-400">{voice.error}</span>
@@ -581,10 +681,14 @@ export default function App() {
             aria-label="Manual Car Remote"
             className="flex-1 min-h-0 ugv-module rounded-2xl p-3 flex flex-col items-center justify-center relative overflow-hidden"
           >
-            {/* Subtle circular steering guide ring behind pad */}
+            {/* Precision calibration rings behind the 5-way pad */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute w-[224px] h-[224px] rounded-full border border-slate-800/80"
+              className="pointer-events-none absolute w-[228px] h-[228px] rounded-full border border-slate-800/80"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute w-[152px] h-[152px] rounded-full border border-slate-800/50"
             />
 
             <div className="relative z-10 grid grid-cols-3 grid-rows-3 gap-2.5 w-full max-w-[292px] h-full max-h-[246px] mx-auto select-none">
@@ -593,7 +697,7 @@ export default function App() {
                 type="button"
                 aria-label="START"
                 onClick={() => handleDirectCommand('start')}
-                className={`ugv-key min-h-[58px] rounded-t-[22px] rounded-b-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
+                className={`touch-manipulation ugv-key min-h-[58px] rounded-t-[22px] rounded-b-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer ${
                   display.mode === 'start'
                     ? 'bg-amber-400 border-amber-300 text-slate-950'
                     : 'bg-[#192234] border-slate-700/80 text-slate-100 hover:bg-[#202B42]'
@@ -608,7 +712,7 @@ export default function App() {
                 type="button"
                 aria-label="LEFT"
                 onClick={() => handleDirectCommand('left')}
-                className={`ugv-key min-h-[58px] rounded-l-[22px] rounded-r-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
+                className={`touch-manipulation ugv-key min-h-[58px] rounded-l-[22px] rounded-r-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 cursor-pointer ${
                   display.mode === 'left'
                     ? 'bg-sky-400 border-sky-300 text-slate-950'
                     : 'bg-[#192234] border-slate-700/80 text-slate-100 hover:bg-[#202B42]'
@@ -622,7 +726,7 @@ export default function App() {
                 type="button"
                 aria-label="STOP"
                 onClick={() => handleDirectCommand('stop')}
-                className={`ugv-key min-h-[58px] rounded-full border font-display font-bold text-xs tracking-wider flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
+                className={`touch-manipulation ugv-key min-h-[58px] rounded-full border font-display font-bold text-xs tracking-wider flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 cursor-pointer ${
                   display.mode === 'stop'
                     ? 'bg-rose-600 border-rose-400 text-white'
                     : 'bg-rose-950/80 border-rose-500/50 text-rose-200 hover:bg-rose-900/80'
@@ -636,7 +740,7 @@ export default function App() {
                 type="button"
                 aria-label="RIGHT"
                 onClick={() => handleDirectCommand('right')}
-                className={`ugv-key min-h-[58px] rounded-r-[22px] rounded-l-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
+                className={`touch-manipulation ugv-key min-h-[58px] rounded-r-[22px] rounded-l-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 cursor-pointer ${
                   display.mode === 'right'
                     ? 'bg-sky-400 border-sky-300 text-slate-950'
                     : 'bg-[#192234] border-slate-700/80 text-slate-100 hover:bg-[#202B42]'
@@ -651,7 +755,7 @@ export default function App() {
                 type="button"
                 aria-label="BACK"
                 onClick={() => handleDirectCommand('back')}
-                className={`ugv-key min-h-[58px] rounded-b-[22px] rounded-t-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
+                className={`touch-manipulation ugv-key min-h-[58px] rounded-b-[22px] rounded-t-xl border flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer ${
                   display.mode === 'back'
                     ? 'bg-amber-400 border-amber-300 text-slate-950'
                     : 'bg-[#192234] border-slate-700/80 text-slate-100 hover:bg-[#202B42]'

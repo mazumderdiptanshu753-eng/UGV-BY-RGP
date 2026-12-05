@@ -176,13 +176,45 @@
   animation: welcomeProgress 4000ms linear forwards;
 }
 
+@keyframes voiceBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-voice-bar-1 {
+  animation: voiceBar 520ms ease-in-out infinite;
+}
+
+.animate-voice-bar-2 {
+  animation: voiceBar 520ms ease-in-out 140ms infinite;
+}
+
+.animate-voice-bar-3 {
+  animation: voiceBar 520ms ease-in-out 280ms infinite;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-welcome-up,
   .animate-welcome-delay-1,
   .animate-welcome-delay-2,
   .animate-welcome-delay-3,
   .animate-car-in,
-  .animate-sensor-wave {
+  .animate-sensor-wave,
+  .animate-voice-bar-1,
+  .animate-voice-bar-2,
+  .animate-voice-bar-3 {
     animation: none;
   }
 }
