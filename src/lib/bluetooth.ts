@@ -55,6 +55,22 @@ export function isWebBluetoothSupported(): boolean {
   return getWebBluetooth() !== null;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 export interface BleConnectionCallbacks {
   onRxData: (message: string) => void;
   onDisconnect: () => void;
@@ -127,7 +143,7 @@ export class Esp32BluetoothManager {
     }
 
     throw new Error(
-      'Connected device does not expose a compatible BLE UART service (Nordic UART / FFE0).'
+      'Device paired, but no compatible ESP32 BLE UART service was found. Make sure your ESP32 is running BLE firmware.'
     );
   }
 
@@ -136,10 +152,30 @@ export class Esp32BluetoothManager {
     callbacks: BleConnectionCallbacks,
     namePrefix?: string
   ): Promise<{ deviceName: string; hasRx: boolean }> {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      throw new Error(
+        'Bluetooth requires HTTPS. Open this app from your GitHub Pages HTTPS link.'
+      );
+    }
+
     const bt = getWebBluetooth();
     if (!bt) {
+      const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+      const isWebView = /; wv\)/i.test(ua);
+      const isIOS = /iphone|ipad|ipod/i.test(ua);
+
+      if (isWebView) {
+        throw new Error(
+          'Android WebView APK does not support Web Bluetooth. Open your GitHub Pages link in Chrome and tap Install to run offline as a standalone app with Bluetooth.'
+        );
+      }
+      if (isIOS) {
+        throw new Error(
+          'iPhone Safari does not support Web Bluetooth. Use Chrome on Android or Desktop Chrome/Edge.'
+        );
+      }
       throw new Error(
-        'Web Bluetooth is not supported in this browser. Open this app in Chrome or Edge on Desktop or Android.'
+        'Bluetooth is not supported in this browser/app container. Open in Chrome or Edge and tap Install.'
       );
     }
 
@@ -165,6 +201,7 @@ export class Esp32BluetoothManager {
           optionalServices: allServiceUuids,
         };
 
+    // IMPORTANT: Keep requestDevice as the VERY FIRST await to preserve the user click gesture!
     let device: BleDeviceLike;
     try {
       device = await bt.requestDevice(requestOptions);
@@ -172,16 +209,26 @@ export class Esp32BluetoothManager {
       const msg = err instanceof Error ? err.message : String(err);
       if (/permissions policy|disallowed/i.test(msg)) {
         throw new Error(
-          'Preview box blocks Bluetooth. Tap Open Tab above to connect your ESP32.'
+          'Preview box blocks Bluetooth. Tap "Open Tab" above or install via Chrome.'
+        );
+      }
+      if (/globally disabled|adapter not available|bluetooth.*off/i.test(msg)) {
+        throw new Error(
+          'Phone Bluetooth is OFF or blocked. Turn ON Bluetooth and Location (GPS), then tap Connect BT again.'
         );
       }
       throw err;
     }
+
     if (!device.gatt) {
       throw new Error('Selected Bluetooth device does not support BLE GATT.');
     }
 
-    const server = await device.gatt.connect();
+    const server = await withTimeout(
+      device.gatt.connect(),
+      12000,
+      'Connection timed out. Make sure the ESP32 car is powered ON and not connected to another phone.'
+    );
     const { txChar, rxChar } = await this.resolveCharacteristics(server, profile);
 
     let hasRx = false;

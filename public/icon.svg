@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="108" fill="#0B0F17" />
+  <rect x="28" y="28" width="456" height="456" rx="84" fill="#121826" stroke="#F59E0B" stroke-width="10" stroke-opacity="0.35" />
+  <!-- Ground Baseline -->
+  <line x1="92" y1="358" x2="420" y2="358" stroke="#1E293B" stroke-width="8" stroke-linecap="round" />
+  <line x1="118" y1="358" x2="348" y2="358" stroke="#F59E0B" stroke-width="10" stroke-linecap="round" />
+  <!-- UGV Chassis -->
+  <path d="M108 294 L136 226 C144 210 158 202 176 202 L292 202 C310 202 324 210 334 226 L364 260 L402 272 C414 276 420 286 420 298 L420 314 L108 314 Z" fill="#192234" stroke="#F59E0B" stroke-width="12" stroke-linejoin="round" />
+  <!-- Cabin LCD Window -->
+  <path d="M162 222 L286 222 C296 222 304 228 312 238 L328 258 L148 258 Z" fill="#061D12" stroke="#34D399" stroke-width="8" stroke-linejoin="round" />
+  <line x1="176" y1="238" x2="256" y2="238" stroke="#6EE7B7" stroke-width="8" stroke-linecap="round" />
+  <!-- Telemetry Arcs -->
+  <path d="M214 166 C230 152 254 152 270 166" stroke="#38BDF8" stroke-width="10" stroke-linecap="round" />
+  <path d="M196 144 C222 122 262 122 288 144" stroke="#38BDF8" stroke-width="9" stroke-linecap="round" stroke-opacity="0.6" />
+  <!-- Wheels -->
+  <circle cx="176" cy="316" r="38" fill="#080B12" stroke="#94A3B8" stroke-width="12" />
+  <circle cx="176" cy="316" r="15" fill="#121826" stroke="#F59E0B" stroke-width="8" />
+  <circle cx="348" cy="316" r="38" fill="#080B12" stroke="#94A3B8" stroke-width="12" />
+  <circle cx="348" cy="316" r="15" fill="#121826" stroke="#F59E0B" stroke-width="8" />
+  <!-- Brand Text -->
+  <text x="256" y="424" text-anchor="middle" fill="#F8FAFC" font-family="sans-serif" font-weight="800" font-size="44" letter-spacing="6">UGV RGP</text>
+</svg>

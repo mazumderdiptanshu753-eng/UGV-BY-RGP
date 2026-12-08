@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   Bluetooth,
   BluetoothOff,
   ChevronDown,
@@ -11,8 +12,12 @@ import {
   MicOff,
   OctagonX,
   Send,
+  WifiOff,
+  X,
 } from 'lucide-react';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { WelcomeScreen } from './components/WelcomeScreen';
+import { useOnlineStatus } from './hooks/usePWAInstall';
 import { useVoiceControl } from './hooks/useVoiceControl';
 import { bluetoothManager } from './lib/bluetooth';
 import { parseRoverCommand } from './lib/commandParser';
@@ -91,9 +96,11 @@ function TelemetrySegments({
 }
 
 export default function App() {
+  const isOnline = useOnlineStatus();
   const [showWelcome, setShowWelcome] = useState(true);
   const [bleStatus, setBleStatus] = useState<BleStatus>('disconnected');
   const [deviceName, setDeviceName] = useState<string | null>(null);
+  const [btAlert, setBtAlert] = useState<string | null>(null);
 
   const [continuousVoice, setContinuousVoice] = useState(false);
   const [commandInput, setCommandInput] = useState('');
@@ -280,6 +287,7 @@ export default function App() {
 
   const handleConnectBle = useCallback(async () => {
     triggerHaptic(16);
+    setBtAlert(null);
     setBleStatus('connecting');
     setDisplay(INITIAL_DISPLAY);
 
@@ -296,12 +304,14 @@ export default function App() {
       triggerHaptic([16, 24, 16]);
       setBleStatus('connected');
       setDeviceName(result.deviceName);
+      setBtAlert(null);
       setStatusNote(`Connected: ${result.deviceName}`);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Bluetooth connection failed';
       const isCancelled = /cancel|chosen/i.test(message);
       setBleStatus(isCancelled ? 'disconnected' : 'error');
       if (!isCancelled) {
+        setBtAlert(message);
         setStatusNote(message);
       }
     }
@@ -313,6 +323,7 @@ export default function App() {
     bluetoothManager.disconnect();
     setBleStatus('disconnected');
     setDeviceName(null);
+    setBtAlert(null);
     setDisplay(INITIAL_DISPLAY);
     setStatusNote('Disconnected');
   }, [clearTimers]);
@@ -429,7 +440,8 @@ export default function App() {
               </span>
             </div>
 
-            <div className="shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallButton />
               {isConnected ? (
                 <button
                   type="button"
@@ -453,6 +465,35 @@ export default function App() {
             </div>
           </div>
         </header>
+
+        {!isOnline && (
+          <div className="shrink-0 bg-slate-900 border-b border-slate-800 px-3.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-300">
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>Offline Mode — Bluetooth &amp; controls ready</span>
+            </span>
+          </div>
+        )}
+
+        {btAlert && (
+          <div
+            role="alert"
+            className="shrink-0 bg-rose-950/90 border-b border-rose-500/40 px-3.5 py-2 flex items-start justify-between gap-2 text-[11px] leading-snug text-rose-100"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+              <span>{btAlert}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBtAlert(null)}
+              aria-label="Dismiss Bluetooth alert"
+              className="p-0.5 text-rose-300 hover:text-white shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {isInIframe && !isConnected && (
           <div className="shrink-0 bg-amber-500/10 border-b border-amber-500/25 px-3.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-amber-200">
